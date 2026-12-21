@@ -31,6 +31,6 @@ streamlit run app.py
 - [x] 2. Price data
 - [x] 3. Backtest engine
 - [x] 4. Correctness tests
-- [ ] 5. Metrics
+- [x] 5. Metrics
 - [ ] 6. Streamlit UI
 - [ ] 7. Deploy
