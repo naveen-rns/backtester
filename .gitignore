@@ -11,3 +11,7 @@ __pycache__/
 
 # Streamlit secrets (never commit)
 .streamlit/secrets.toml
+
+# AI tool settings (local to this machine)
+.claude/
+.agents/

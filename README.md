@@ -9,9 +9,11 @@ average buy price, stop out when price falls 25% below the first buy.
 ## Project layout
 
 ```
-data/      price download and caching (yfinance)
+data/      price download (yfinance) + saved sample prices used if Yahoo is unreachable
 engine/    backtest logic and metrics (no Streamlit code)
-tests/     unit tests, incl. hand-built price series with known answers
+ui/        Plotly charts (no Streamlit code)
+scripts/   save_samples.py: refresh the saved sample prices
+tests/     unit tests, correctness properties, and headless tests of the app page
 app.py     Streamlit UI
 ```
 
@@ -21,7 +23,9 @@ app.py     Streamlit UI
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements-dev.txt
-pytest
+pytest                        # offline tests
+pytest -m network             # live Yahoo download
+python scripts/save_samples.py   # refresh saved prices in data/samples/
 streamlit run app.py
 ```
 
@@ -32,5 +36,5 @@ streamlit run app.py
 - [x] 3. Backtest engine
 - [x] 4. Correctness tests
 - [x] 5. Metrics
-- [ ] 6. Streamlit UI
+- [x] 6. Streamlit UI
 - [ ] 7. Deploy

@@ -17,6 +17,7 @@ Output shape (every function here returns this):
 
 from __future__ import annotations
 
+import os
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -30,6 +31,38 @@ MIN_ROWS = 30
 
 class PriceDataError(Exception):
     """A problem the user can fix (bad ticker, empty date range...). The message is shown in the UI."""
+
+
+class PriceDownloadError(PriceDataError):
+    """Yahoo could not be reached or failed. The app may fall back to saved sample prices."""
+
+
+# Saved real prices for a few tickers, so the demo works when Yahoo is down or rate-limited.
+# Created by scripts/save_samples.py. Overridable for tests.
+SAMPLE_DIR = Path(__file__).parent / "samples"
+
+
+def sample_path(ticker: str, sample_dir: Path | None = None) -> Path:
+    folder = Path(os.environ.get("BACKTESTER_SAMPLE_DIR", sample_dir or SAMPLE_DIR))
+    return folder / f"{ticker.strip().upper()}.csv"
+
+
+def available_samples(sample_dir: Path | None = None) -> list[str]:
+    folder = sample_path("x", sample_dir).parent
+    return sorted(p.stem for p in folder.glob("*.csv")) if folder.exists() else []
+
+
+def load_sample(ticker: str, start: date, end: date, sample_dir: Path | None = None) -> pd.DataFrame:
+    """Saved prices for ``ticker`` between start and end (inclusive). Raises PriceDataError if none."""
+    ticker = _validate_request(ticker, start, end)
+    path = sample_path(ticker, sample_dir)
+    if not path.exists():
+        raise PriceDataError(f"No saved prices for {ticker}.")
+    df = pd.read_csv(path, index_col=0, parse_dates=True)
+    df = df.loc[pd.Timestamp(start) : pd.Timestamp(end)]
+    if df.empty:
+        raise PriceDataError(f"Saved prices for {ticker} don't cover that date range.")
+    return clean_prices(df)
 
 
 def clean_prices(raw: pd.DataFrame) -> pd.DataFrame:
@@ -122,7 +155,7 @@ def fetch_prices(ticker: str, start: date, end: date) -> pd.DataFrame:
             actions=False,
         )
     except Exception as exc:  # yfinance raises many different types on network/API trouble
-        raise PriceDataError(f"Could not download {ticker}: {exc}") from exc
+        raise PriceDownloadError(f"Could not download {ticker}: {exc}") from exc
 
     if raw is None or raw.empty:
         hint = " Indian stocks need .NS or .BO, e.g. RELIANCE.NS." if "." not in ticker else ""
