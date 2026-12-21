@@ -8,6 +8,8 @@ import pytest
 
 from data.prices import (
     COLUMNS,
+    currency_symbol,
+    guess_currency,
     PriceDataError,
     clean_prices,
     fetch_prices,
@@ -116,3 +118,31 @@ def test_live_download_aapl():
     assert len(df) > 100
     assert df.index[0] >= pd.Timestamp("2024-01-01")
     assert df.index[-1] <= pd.Timestamp("2024-06-30")
+
+
+@pytest.mark.parametrize(
+    "ticker,code,symbol",
+    [
+        ("AAPL", "USD", "$"),
+        ("reliance.ns", "INR", "₹"),
+        ("TCS.BO", "INR", "₹"),
+        ("D05.SI", "SGD", "S$"),
+        ("0700.HK", "HKD", "HK$"),
+        ("VOD.L", "GBp", "GBp "),  # London prices are quoted in pence
+        ("7203.T", "JPY", "¥"),
+    ],
+)
+def test_currency_from_exchange_suffix(ticker, code, symbol):
+    assert guess_currency(ticker) == code
+    assert currency_symbol(code) == symbol
+
+
+def test_unknown_currency_code_is_shown_as_is():
+    assert currency_symbol("ZAR") == "ZAR "
+
+
+@pytest.mark.network
+@pytest.mark.parametrize("ticker,code", [("AAPL", "USD"), ("D05.SI", "SGD"), ("RELIANCE.NS", "INR")])
+def test_live_currency_comes_from_yahoo(ticker, code):
+    df = fetch_prices(ticker, date(2024, 1, 1), date(2024, 3, 31))
+    assert df.attrs["currency"] == code

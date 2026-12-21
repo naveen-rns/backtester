@@ -13,6 +13,7 @@ Streamlit and can be reused in scripts, notebooks and tests.
 Output shape (every function here returns this):
     index   : DatetimeIndex named "date", timezone-naive, sorted, no duplicates
     columns : open, high, low, close, volume  (floats; prices adjusted for splits and dividends)
+    attrs   : {"currency": "USD" | "INR" | "SGD" ...} on fetch_prices / load_sample results
 """
 
 from __future__ import annotations
@@ -31,6 +32,34 @@ MIN_ROWS = 30
 
 class PriceDataError(Exception):
     """A problem the user can fix (bad ticker, empty date range...). The message is shown in the UI."""
+
+
+# ---------------------------------------------------------------- currency
+# Yahoo reports each ticker's currency with its prices; this table is the fallback for saved prices
+# (and anything Yahoo doesn't say), keyed on the exchange suffix of the ticker.
+SUFFIX_CURRENCY = {
+    ".NS": "INR", ".BO": "INR", ".SI": "SGD", ".HK": "HKD", ".L": "GBp", ".T": "JPY", ".AX": "AUD",
+    ".TO": "CAD", ".V": "CAD", ".DE": "EUR", ".PA": "EUR", ".AS": "EUR", ".MI": "EUR", ".MC": "EUR",
+    ".SS": "CNY", ".SZ": "CNY", ".KS": "KRW", ".TW": "TWD", ".SW": "CHF",
+}
+CURRENCY_SYMBOLS = {
+    "USD": "$", "INR": "₹", "SGD": "S$", "HKD": "HK$", "GBP": "£", "GBp": "GBp ", "EUR": "€", "JPY": "¥",
+    "CNY": "CN¥", "AUD": "A$", "CAD": "C$", "KRW": "₩", "TWD": "NT$", "CHF": "CHF ",
+}
+
+
+def guess_currency(ticker: str) -> str:
+    """Currency code from the exchange suffix (RELIANCE.NS -> INR); no suffix means a US listing (USD)."""
+    t = (ticker or "").strip().upper()
+    for suffix, code in SUFFIX_CURRENCY.items():
+        if t.endswith(suffix.upper()):
+            return code
+    return "USD"
+
+
+def currency_symbol(code: str) -> str:
+    """Display prefix for a currency code. London prices are in pence (GBp), not pounds."""
+    return CURRENCY_SYMBOLS.get(code, f"{code} ")
 
 
 class PriceDownloadError(PriceDataError):
@@ -62,7 +91,9 @@ def load_sample(ticker: str, start: date, end: date, sample_dir: Path | None = N
     df = df.loc[pd.Timestamp(start) : pd.Timestamp(end)]
     if df.empty:
         raise PriceDataError(f"Saved prices for {ticker} don't cover that date range.")
-    return clean_prices(df)
+    df = clean_prices(df)
+    df.attrs["currency"] = guess_currency(ticker)
+    return df
 
 
 def clean_prices(raw: pd.DataFrame) -> pd.DataFrame:
@@ -146,8 +177,9 @@ def fetch_prices(ticker: str, start: date, end: date) -> pd.DataFrame:
 
     import yfinance as yf  # imported here so the offline tests don't need it
 
+    yahoo = yf.Ticker(ticker, session=_yahoo_session())
     try:
-        raw = yf.Ticker(ticker, session=_yahoo_session()).history(
+        raw = yahoo.history(
             start=start,
             end=end + timedelta(days=1),
             interval="1d",
@@ -160,7 +192,17 @@ def fetch_prices(ticker: str, start: date, end: date) -> pd.DataFrame:
     if raw is None or raw.empty:
         hint = " Indian stocks need .NS or .BO, e.g. RELIANCE.NS." if "." not in ticker else ""
         raise PriceDataError(f"No data found for {ticker} in that date range.{hint}")
-    return clean_prices(raw)
+    df = clean_prices(raw)
+    df.attrs["currency"] = _yahoo_currency(yahoo) or guess_currency(ticker)
+    return df
+
+
+def _yahoo_currency(yahoo) -> str | None:
+    """The currency Yahoo reports for the ticker. Comes with the price download: no extra request."""
+    try:
+        return (yahoo.history_metadata or {}).get("currency") or None
+    except Exception:
+        return None
 
 
 def load_prices_csv(path: str | Path) -> pd.DataFrame:

@@ -1,4 +1,7 @@
-"""Plotly figures for the app. Pure functions: data in, figure out (no Streamlit), so they're testable."""
+"""Plotly figures for the app. Pure functions: data in, figure out (no Streamlit), so they're testable.
+
+``cur`` is the currency prefix for axes and hover labels, e.g. "$", "₹", "S$" (see data.prices.currency_symbol).
+"""
 
 from __future__ import annotations
 
@@ -16,10 +19,6 @@ MARKERS = {  # fill reason -> (label, colour, symbol). Shapes differ too, not ju
 }
 
 
-def currency_for(ticker: str) -> str:
-    return "₹" if ticker.upper().endswith((".NS", ".BO")) else "$"
-
-
 def _layout(fig: go.Figure, height: int) -> go.Figure:
     # Colours of the background, grid and text come from Streamlit's theme (light or dark),
     # so only the data colours are set here.
@@ -34,9 +33,8 @@ def _layout(fig: go.Figure, height: int) -> go.Figure:
     return fig
 
 
-def price_chart(prices: pd.DataFrame, trades: pd.DataFrame, ticker: str) -> go.Figure:
+def price_chart(prices: pd.DataFrame, trades: pd.DataFrame, cur: str = "$") -> go.Figure:
     """Closing price with a marker at each fill (placed at the fill price on the fill day)."""
-    cur = currency_for(ticker)
     fig = go.Figure()
     fig.add_trace(go.Scatter(
         x=prices.index, y=prices["close"], name="Close", line=dict(color=GREY, width=1.4),
@@ -57,9 +55,8 @@ def price_chart(prices: pd.DataFrame, trades: pd.DataFrame, ticker: str) -> go.F
     return _layout(fig, 420)
 
 
-def equity_chart(daily: pd.DataFrame, ticker: str) -> go.Figure:
+def equity_chart(daily: pd.DataFrame, cur: str = "$") -> go.Figure:
     """Portfolio value (strategy vs buy-and-hold) on top, drawdown from peak below."""
-    cur = currency_for(ticker)
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.68, 0.32], vertical_spacing=0.06)
     for col, name, colour, dash in [("equity", "Strategy", BLUE, None), ("buy_hold", "Buy and hold", ORANGE, "dash")]:
         fig.add_trace(go.Scatter(

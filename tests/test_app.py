@@ -46,6 +46,7 @@ def offline(tmp_path, monkeypatch):
 
 def test_page_renders_with_saved_prices(offline):
     at = AppTest.from_file(APP, default_timeout=30).run()
+    assert any("prices in USD" in c.value for c in at.caption)
     assert not at.exception
     assert not at.error
     assert any("saved prices" in w.value for w in at.warning)
@@ -80,14 +81,15 @@ def test_start_after_end_is_rejected(offline):
 def test_charts_have_expected_traces():
     prices = synthetic()
     r = run_backtest(prices, DipParams())
-    fig = price_chart(prices, r.trades, "RELIANCE.NS")
+    fig = price_chart(prices, r.trades, "₹")
     names = [tr.name for tr in fig.data]
     assert names[0] == "Close" and "Buy" in names
     assert fig.layout.yaxis.tickprefix == "₹"
     assert fig.layout.xaxis.hoverformat == "%a %d %b %Y"  # hover shows the exact day, not just month
-    eq = equity_chart(r.daily, "AAPL")
+    eq = equity_chart(r.daily, "S$")
     assert [tr.name for tr in eq.data[::2]] == ["Strategy", "Buy and hold"]
     assert eq.layout.xaxis.hoverformat == eq.layout.xaxis2.hoverformat == "%a %d %b %Y"
+    assert eq.layout.yaxis.tickprefix == "S$"
 
 
 def test_load_sample_filters_dates(tmp_path):
@@ -97,3 +99,21 @@ def test_load_sample_filters_dates(tmp_path):
     assert df.index[0] >= pd.Timestamp(start) and df.index[-1] <= pd.Timestamp(end)
     with pytest.raises(price_data.PriceDataError):
         price_data.load_sample("MSFT", start, end, sample_dir=tmp_path)
+
+
+def test_singapore_ticker_shows_singapore_dollars(tmp_path, monkeypatch):
+    synthetic().to_csv(tmp_path / "D05.SI.csv")
+    monkeypatch.setenv("BACKTESTER_SAMPLE_DIR", str(tmp_path))
+
+    def no_network(*args, **kwargs):
+        raise price_data.PriceDownloadError("no network in tests")
+
+    monkeypatch.setattr(price_data, "fetch_prices", no_network)
+    st.cache_data.clear()
+    at = AppTest.from_file(APP, default_timeout=30)
+    at.run()
+    at.text_input[0].set_value("D05.SI").run()
+    assert not at.exception and not at.error
+    assert any("prices in SGD" in c.value for c in at.caption)
+    assert at.number_input[0].label == "Starting capital (S$)"
+    st.cache_data.clear()

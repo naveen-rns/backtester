@@ -15,7 +15,7 @@ import streamlit as st
 from data import prices as price_data
 from engine.buy_the_dip import DipParams, max_ladder_buys, run_backtest
 from engine.metrics import comparison_table, compute_metrics
-from ui.charts import currency_for, equity_chart, price_chart
+from ui.charts import equity_chart, price_chart
 
 st.set_page_config(page_title="Strategy backtester", page_icon="📈", layout="wide")
 
@@ -24,19 +24,19 @@ st.set_page_config(page_title="Strategy backtester", page_icon="📈", layout="w
 
 
 @st.cache_data(ttl=60 * 60, show_spinner="Downloading prices…")
-def get_prices(ticker: str, start: date, end: date) -> tuple[pd.DataFrame, str]:
-    """Live prices, or saved ones if Yahoo can't be reached. Returns (prices, source note).
+def get_prices(ticker: str, start: date, end: date) -> tuple[pd.DataFrame, str, str]:
+    """Live prices, or saved ones if Yahoo can't be reached. Returns (prices, "live"/"saved", currency code).
 
     Cached for an hour per (ticker, start, end), so moving a slider never re-downloads.
     """
     try:
-        return price_data.fetch_prices(ticker, start, end), "live"
+        df, source = price_data.fetch_prices(ticker, start, end), "live"
     except price_data.PriceDownloadError as err:
         try:
-            df = price_data.load_sample(ticker, start, end)
+            df, source = price_data.load_sample(ticker, start, end), "saved"
         except price_data.PriceDataError:
             raise err from None
-        return df, "saved"
+    return df, source, df.attrs.get("currency") or price_data.guess_currency(ticker)
 
 
 # ---------------------------------------------------------------- formatting
@@ -70,7 +70,7 @@ with st.sidebar:
     tranche = st.slider("Size of each buy", 5, 50, 15, 1, format="%d%% of capital")
     cost = st.slider("Trading cost per trade", 0, 50, 10, 1, format="%d bps",
                      help="Brokerage, fees and spread, charged on every buy and sell. 10 bps = 0.10%.")
-    capital = st.number_input(f"Starting capital ({currency_for(ticker)})", 1_000, 100_000_000, 100_000, 10_000)
+    capital = st.number_input(f"Starting capital ({price_data.currency_symbol(price_data.guess_currency(ticker)).strip()})", 1_000, 100_000_000, 100_000, 10_000)
 
     buys = max_ladder_buys(dip, stop)
     needed = buys * tranche
@@ -89,7 +89,7 @@ if start >= end:
     st.stop()
 
 try:
-    prices, source = get_prices(ticker, start, end)
+    prices, source, currency = get_prices(ticker, start, end)
 except price_data.PriceDataError as err:
     st.error(str(err))
     samples = price_data.available_samples()
@@ -102,12 +102,12 @@ params = DipParams(dip_pct=dip, stop_pct=stop, take_profit_pct=tp, tranche_pct=t
 result = run_backtest(prices, params)
 m = compute_metrics(result)
 s, b, t = m["strategy"], m["buy_hold"], m["trades"]
-cur = currency_for(ticker)
+cur = price_data.currency_symbol(currency)
 
 if source == "saved":
     st.warning(f"Couldn't reach Yahoo Finance, so these are **saved prices** up to {prices.index[-1]:%d %b %Y}.")
 st.caption(
-    f"{ticker} · {len(prices):,} trading days · {prices.index[0]:%d %b %Y} to {prices.index[-1]:%d %b %Y} · "
+    f"{ticker} · prices in {currency} · {len(prices):,} trading days · {prices.index[0]:%d %b %Y} to {prices.index[-1]:%d %b %Y} · "
     f"{'live' if source == 'live' else 'saved'} daily prices from Yahoo Finance, adjusted for splits and dividends"
 )
 
@@ -125,10 +125,10 @@ cols[4].metric("Win rate", pct(t["win_rate"], signed=False),
 # ---------------------------------------------------------------- charts
 
 st.subheader("Price and trades")
-st.plotly_chart(price_chart(prices, result.trades, ticker), width="stretch")
+st.plotly_chart(price_chart(prices, result.trades, cur), width="stretch")
 
 st.subheader("Portfolio value and drawdown")
-st.plotly_chart(equity_chart(result.daily, ticker), width="stretch")
+st.plotly_chart(equity_chart(result.daily, cur), width="stretch")
 
 # ---------------------------------------------------------------- detail
 
