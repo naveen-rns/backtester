@@ -28,9 +28,9 @@ streamlit run app.py
 ## Status
 
 - [x] 1. Project setup
-- [ ] 2. Price data
-- [ ] 3. Backtest engine
-- [ ] 4. Correctness tests
+- [x] 2. Price data
+- [x] 3. Backtest engine
+- [x] 4. Correctness tests
 - [ ] 5. Metrics
 - [ ] 6. Streamlit UI
 - [ ] 7. Deploy
